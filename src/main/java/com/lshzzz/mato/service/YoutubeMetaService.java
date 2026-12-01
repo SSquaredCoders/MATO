@@ -1,21 +1,39 @@
 package com.lshzzz.mato.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lshzzz.mato.model.song.dto.YoutubeMetaDto;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
-@RequiredArgsConstructor
+@Slf4j
 public class YoutubeMetaService {
 
-	private final RestTemplate restTemplate = new RestTemplate();
+	private final RestTemplate restTemplate;
+
+	public YoutubeMetaService(RestTemplateBuilder builder, ObjectMapper objectMapper) {
+		// Noembed serves its JSON payload as text/javascript.
+		var json = new MappingJackson2HttpMessageConverter(objectMapper);
+		json.setSupportedMediaTypes(List.of(MediaType.APPLICATION_JSON, new MediaType("text", "javascript")));
+		this.restTemplate = builder.messageConverters(json).build();
+	}
+
+	@JsonIgnoreProperties(ignoreUnknown = true)
+	private record NoembedResponse(String title, @JsonProperty("author_name") String authorName) {}
 
 	public List<YoutubeMetaDto> fetchBulkMeta(List<String> urls) {
 		return urls.stream()
@@ -24,19 +42,21 @@ public class YoutubeMetaService {
 	}
 
 	private YoutubeMetaDto fetchMeta(String url) {
+		if (url == null || url.isBlank()) {
+			return new YoutubeMetaDto(url, null, null, false);
+		}
 		try {
 			String normalizedUrl = url.startsWith("http") ? url : "https://" + url;
-			String apiUrl = "https://noembed.com/embed?url=" + URLEncoder.encode(normalizedUrl, StandardCharsets.UTF_8);
+			URI apiUri = URI.create("https://noembed.com/embed?url=" + URLEncoder.encode(normalizedUrl, StandardCharsets.UTF_8));
+			NoembedResponse response = restTemplate.getForObject(apiUri, NoembedResponse.class);
 
-			@SuppressWarnings("unchecked")
-			Map<String, Object> response = restTemplate.getForObject(apiUrl, Map.class);
-
-			if (response == null || !response.containsKey("title")) {
+			if (response == null || response.title() == null || response.title().isBlank()) {
+				log.warn("Noembed returned no video title");
 				return new YoutubeMetaDto(url, null, null, false);
 			}
 
-			String rawTitle = (String) response.get("title");
-			String authorName = (String) response.get("author_name");
+			String rawTitle = response.title();
+			String authorName = response.authorName();
 
 			// "Artist - Title" 패턴 파싱
 			String parsedTitle = rawTitle;
@@ -59,8 +79,11 @@ public class YoutubeMetaService {
 				.trim();
 
 			return new YoutubeMetaDto(normalizedUrl, parsedTitle, parsedArtist, true);
-		} catch (Exception e) {
-			return new YoutubeMetaDto(url, null, null, false);
+		} catch (RestClientResponseException e) {
+			log.warn("Noembed metadata request returned HTTP {}", e.getStatusCode().value());
+		} catch (RestClientException e) {
+			log.warn("Noembed metadata lookup failed ({})", e.getClass().getSimpleName());
 		}
+		return new YoutubeMetaDto(url, null, null, false);
 	}
 }

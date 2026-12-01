@@ -40,6 +40,21 @@ public class Users extends BaseEntity {
     @Column
     private LocalDateTime deletedAt;
 
+    @Column
+    private LocalDateTime bannedAt;
+
+    @Column(length = 255)
+    private String banReason;
+
+    @Column(length = 45)
+    private String signupIp;
+
+    @Column(length = 45)
+    private String lastLoginIp;
+
+    @Column
+    private LocalDateTime lastLoginAt;
+
     @Builder
     public Users(String userId, String password, String nickname, Role role) {
         this.userId = userId;
@@ -56,6 +71,29 @@ public class Users extends BaseEntity {
     // 비밀번호 수정 메서드
     public void updatePassword(String password) {
         this.password = password;
+    }
+
+    public boolean isBanned() {
+        return bannedAt != null;
+    }
+
+    public void ban(String reason) {
+        this.bannedAt = LocalDateTime.now();
+        this.banReason = reason;
+    }
+
+    public void unban() {
+        this.bannedAt = null;
+        this.banReason = null;
+    }
+
+    public void recordSignupIp(String ip) {
+        this.signupIp = ip;
+    }
+
+    public void recordLogin(String ip) {
+        this.lastLoginIp = ip;
+        this.lastLoginAt = LocalDateTime.now();
     }
 
     // 소프트 딜리트 메서드

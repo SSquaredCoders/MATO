@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 
 import com.lshzzz.mato.model.users.CustomUserDetails;
 import com.lshzzz.mato.service.users.RefreshTokenService;
+import com.lshzzz.mato.service.users.UsersService;
 import com.lshzzz.mato.utils.users.AuthTokenPolicy;
 import com.lshzzz.mato.utils.users.JwtUtil;
 import java.util.List;
@@ -19,7 +20,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 class LoginFilterTest {
 
     @Test
-    void loginUsesSharedTokenLifetimes() {
+    void loginUsesSharedTokenLifetimes() throws Exception {
         AuthenticationManager authenticationManager = mock(AuthenticationManager.class);
         JwtUtil jwtUtil = mock(JwtUtil.class);
         RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
@@ -47,7 +48,8 @@ class LoginFilterTest {
         LoginFilter filter = new LoginFilter(
             authenticationManager,
             jwtUtil,
-            refreshTokenService
+            refreshTokenService,
+            mock(UsersService.class)
         );
         MockHttpServletResponse response = new MockHttpServletResponse();
 

@@ -83,6 +83,19 @@ public class V2RoomRuntimeService {
         }
     }
 
+    public EventResult closeRoom(String roomName) {
+        synchronized (monitor) {
+            if (!rooms.containsKey(roomName)) {
+                throw new com.lshzzz.mato.exception.CustomException(
+                    com.lshzzz.mato.exception.ErrorCode.ROOM_NOT_FOUND);
+            }
+            unregisterAllMemberships(roomName);
+            rooms.remove(roomName);
+            return new EventResult("room.closed", roomName, null,
+                "Room closed by an administrator.", null, true, null);
+        }
+    }
+
     public List<EventResult> collectScheduledEvents() {
         synchronized (monitor) {
             List<EventResult> events = new ArrayList<>();
@@ -100,6 +113,10 @@ public class V2RoomRuntimeService {
     }
 
     public V2RoomSnapshot createRoom(V2CreateRoomRequest request) {
+        return createRoom(request, request.hostNickname());
+    }
+
+    public V2RoomSnapshot createRoom(V2CreateRoomRequest request, String authenticatedNickname) {
         synchronized (monitor) {
             String roomName = sanitizeRoomName(request.roomName());
             String hostNickname = sanitizeNickname(request.hostNickname(), DEMO_HOST_NICKNAME);
@@ -110,7 +127,7 @@ public class V2RoomRuntimeService {
 
             RuntimeRoom room = buildRoom(roomName, hostNickname, false);
             if (request.mapId() != null) {
-                applyMapToRoom(room, mapCatalogService.getMap(request.mapId(), hostNickname));
+                applyMapToRoom(room, mapCatalogService.getMap(request.mapId(), authenticatedNickname));
             }
             room.lastEvent = hostNickname + "님이 방을 만들었습니다.";
             appendSystemMessage(room, room.lastEvent);

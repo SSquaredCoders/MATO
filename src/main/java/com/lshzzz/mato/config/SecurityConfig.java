@@ -1,10 +1,15 @@
 package com.lshzzz.mato.config;
 
 import com.lshzzz.mato.service.users.RefreshTokenService;
+import com.lshzzz.mato.service.users.AccountAccessService;
+import com.lshzzz.mato.service.users.UsersService;
+import com.lshzzz.mato.exception.ErrorCode;
+import com.lshzzz.mato.utils.users.SecurityErrorResponse;
 import com.lshzzz.mato.utils.users.JwtUtil;
 import com.lshzzz.mato.utils.users.filter.CustomLogoutFilter;
 import com.lshzzz.mato.utils.users.filter.JwtFilter;
 import com.lshzzz.mato.utils.users.filter.LoginFilter;
+import com.lshzzz.mato.utils.users.filter.IpBanFilter;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
@@ -29,6 +34,8 @@ public class SecurityConfig {
     private final AuthenticationConfiguration authenticationConfiguration;
     private final JwtUtil jwtUtil;
     private final RefreshTokenService refreshTokenService;
+    private final AccountAccessService accountAccessService;
+    private final UsersService usersService;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity httpSecurity) throws Exception {
@@ -37,13 +44,22 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
-            .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-            .addFilterBefore(new JwtFilter(jwtUtil, refreshTokenService), LoginFilter.class)
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .anyRequest().permitAll())
+            .exceptionHandling(errors -> errors
+                .authenticationEntryPoint((request, response, exception) ->
+                    SecurityErrorResponse.write(response, ErrorCode.ADMIN_REQUIRED))
+                .accessDeniedHandler((request, response, exception) ->
+                    SecurityErrorResponse.write(response, ErrorCode.ADMIN_REQUIRED)))
+            .addFilterBefore(new IpBanFilter(accountAccessService), LogoutFilter.class)
+            .addFilterBefore(new JwtFilter(jwtUtil, refreshTokenService, accountAccessService), LoginFilter.class)
             .addFilterAt(
                 new LoginFilter(
                     authenticationManager(authenticationConfiguration),
                     jwtUtil,
-                    refreshTokenService
+                    refreshTokenService,
+                    usersService
                 ),
                 UsernamePasswordAuthenticationFilter.class
             )

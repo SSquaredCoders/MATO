@@ -6,6 +6,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.lshzzz.mato.service.users.RefreshTokenService;
+import com.lshzzz.mato.service.users.AccountAccessService;
+import com.lshzzz.mato.model.users.Role;
+import com.lshzzz.mato.model.users.Users;
+import com.lshzzz.mato.model.users.CustomUserDetails;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import com.lshzzz.mato.utils.users.AuthTokenPolicy;
 import com.lshzzz.mato.utils.users.JwtUtil;
 import jakarta.servlet.FilterChain;
@@ -14,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 class JwtFilterTest {
 
@@ -26,40 +33,43 @@ class JwtFilterTest {
     void expiredAccessSlidesRefreshSessionByThirtyDays() throws Exception {
         JwtUtil jwtUtil = mock(JwtUtil.class);
         RefreshTokenService refreshTokenService = mock(RefreshTokenService.class);
+        AccountAccessService accountAccessService = mock(AccountAccessService.class);
         FilterChain filterChain = mock(FilterChain.class);
-        JwtFilter filter = new JwtFilter(jwtUtil, refreshTokenService);
+        JwtFilter filter = new JwtFilter(jwtUtil, refreshTokenService, accountAccessService);
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         request.addHeader("Authorization", "Bearer expired-access");
 
-        when(jwtUtil.getUsername("expired-access"))
-            .thenThrow(new IllegalStateException("expired"));
-        when(jwtUtil.extractUsernameFromExpiredToken("expired-access"))
-            .thenReturn("user@example.com");
+        Claims claims = mock(Claims.class);
+        when(claims.get("category")).thenReturn(AuthTokenPolicy.ACCESS_CATEGORY);
+        when(claims.get("username", String.class)).thenReturn("user@example.com");
+        when(jwtUtil.getCategory("expired-access"))
+            .thenThrow(new ExpiredJwtException(null, claims, "expired"));
+        Users user = Users.builder().userId("user@example.com").nickname("nickname").role(Role.USER).build();
+        when(accountAccessService.requireActiveUser("user@example.com")).thenReturn(user);
         when(refreshTokenService.getRefreshToken("user@example.com"))
             .thenReturn("stored-refresh");
         when(jwtUtil.isExpired("stored-refresh")).thenReturn(false);
         when(jwtUtil.getCategory("stored-refresh"))
             .thenReturn(AuthTokenPolicy.REFRESH_CATEGORY);
-        when(jwtUtil.getRole("stored-refresh")).thenReturn("ROLE_USER");
-        when(jwtUtil.getNickname("stored-refresh")).thenReturn("nickname");
+        when(jwtUtil.getUsername("stored-refresh")).thenReturn("user@example.com");
         when(jwtUtil.createJwt(
             AuthTokenPolicy.ACCESS_CATEGORY,
             "user@example.com",
             "nickname",
-            "ROLE_USER",
+            "USER",
             AuthTokenPolicy.ACCESS_TOKEN_TTL
         )).thenReturn("new-access");
         when(jwtUtil.createJwt(
             AuthTokenPolicy.REFRESH_CATEGORY,
             "user@example.com",
             "nickname",
-            "ROLE_USER",
+            "USER",
             AuthTokenPolicy.REFRESH_TOKEN_TTL
         )).thenReturn("new-refresh");
-        when(jwtUtil.getUsername("new-access")).thenReturn("user@example.com");
-        when(jwtUtil.getRole("new-access")).thenReturn("ROLE_USER");
-        when(jwtUtil.getNickname("new-access")).thenReturn("nickname");
+        CustomUserDetails principal = new CustomUserDetails(user);
+        when(accountAccessService.authenticate("new-access")).thenReturn(
+            new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
 
         filter.doFilterInternal(request, response, filterChain);
 

@@ -2,23 +2,34 @@ package com.lshzzz.mato.model.users;
 
 import java.util.Collection;
 import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 @Getter
-@RequiredArgsConstructor
 public class CustomUserDetails implements UserDetails {
 
     private final String username;
     private final String nickname;
     private final Collection<? extends GrantedAuthority> authorities;
+    private final String password;
+    private final boolean accountNonLocked;
+
+    public CustomUserDetails(String username, String nickname,
+        Collection<? extends GrantedAuthority> authorities) {
+        this.username = username;
+        this.nickname = nickname;
+        this.authorities = authorities;
+        this.password = null;
+        this.accountNonLocked = true;
+    }
 
     // Users 엔티티 기반 생성자 (로그인 시 사용)
     public CustomUserDetails(Users user) {
         this.username = user.getUserId();
         this.nickname = user.getNickname();
         this.authorities = user.getRole().getGrantedAuthorities();
+        this.password = user.getPassword();
+        this.accountNonLocked = !user.isBanned();
     }
 
     @Override
@@ -28,7 +39,7 @@ public class CustomUserDetails implements UserDetails {
 
     @Override
     public String getPassword() {
-        return null; // JWT 기반 인증이므로 비밀번호는 null 처리
+        return password;
     }
 
     @Override
@@ -38,7 +49,7 @@ public class CustomUserDetails implements UserDetails {
 
     @Override
     public boolean isAccountNonLocked() {
-        return true;
+        return accountNonLocked;
     }
 
     @Override

@@ -7,7 +7,8 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 @Getter
 public enum Role {
-    USER("유저");
+    USER("유저"),
+    ADMIN("관리자");
 
     private final String description;
 

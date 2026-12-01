@@ -34,9 +34,7 @@ public class V2MapCatalogService {
             return List.of();
         }
 
-        return mapRepository.findByCreatedByOrderByIdAsc(normalizedViewer).stream()
-            .map(this::toSummary)
-            .toList();
+        return mapRepository.findSummariesByCreatedBy(normalizedViewer);
     }
 
     public V2MapDetail getMap(long mapId, String viewer) {

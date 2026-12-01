@@ -44,7 +44,7 @@ jobs:
       - name: Run tests
         run: |
           chmod +x gradlew
-          ./gradlew test --no-daemon --stacktrace
+          ./gradlew test mysqlTest --no-daemon --stacktrace
 
   publish:
     name: Publish GHCR image

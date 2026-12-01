@@ -152,9 +152,24 @@ Hibernate `ddl-auto: update` adds the following nullable fields to `users`:
 New table `ip_bans`: `id bigint` identity primary key; `ip varchar(45)` not null
 unique; `reason varchar(255)` nullable; `created_by varchar(20)` not null;
 `created_at`/`updated_at datetime(6)` not null. `created_by` is a plain user ID,
-not a foreign key. The existing `users.role` string enum now includes `ADMIN`;
-operators should verify its MySQL column accepts both `ADMIN` and `USER` before
-promotion.
+not a foreign key. The Java `users.role` enum now includes `ADMIN`; fresh MySQL
+schemas use a native enum containing `ADMIN` and `USER`.
+
+**Existing native `ENUM('USER')` columns require an explicit migration.** Hibernate
+`ddl-auto: update` does not reliably expand enum values (reproduced with a retained
+user in an old H2/MySQL-mode schema). After a backup and before first promotion,
+run [`scripts/migrate-admin-role.sql`](../scripts/migrate-admin-role.sql):
+
+```sql
+ALTER TABLE users MODIFY COLUMN role ENUM('USER','ADMIN') NOT NULL;
+```
+
+Verify `SHOW COLUMNS FROM users LIKE 'role'` includes `ADMIN` before promotion.
+MySQL DDL commits implicitly: this schema step is separate from the account-reset
+transaction. The application does not write `ADMIN` during startup or ordinary
+registration, so existing USER-only databases can run until the operator performs
+this migration and promotion. `mysqlTest` includes a pre-existing USER-only enum
+schema regression with retained accounts and nullable-column checks.
 
 When resetting accounts while preserving maps, transfer **both**
 `maps.user_id` (login ID) and `v2_maps.created_by` (nickname) to the retained

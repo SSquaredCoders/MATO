@@ -50,6 +50,9 @@ npm run dev
 ---
 
 ## 📡 API 엔드포인트 정리
+### 🔹 **유튜브 메타데이터 조회**
+맵 만들기에서 `POST /api/songs/bulk-meta`에 `{"urls":["https://www.youtube.com/watch?v=ToASX6axGuw"]}`를 보내면 입력 순서대로 `youtubeUrl`, `title`, `artist`, `success`를 반환합니다. 조회할 수 없는 영상은 해당 항목만 `success: false`입니다. 메타데이터는 `https://noembed.com/embed`에서 조회하며, YouTube API 키나 yt-dlp는 사용하지 않습니다.
+
 ### 🔹 **오디오 업로드 관련**
 | HTTP Method | Endpoint         | 설명 |
 |------------|-----------------|------|

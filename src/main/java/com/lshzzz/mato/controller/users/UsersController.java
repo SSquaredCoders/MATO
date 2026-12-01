@@ -14,6 +14,8 @@ import com.lshzzz.mato.service.users.RefreshTokenService;
 import com.lshzzz.mato.service.users.UsersService;
 import com.lshzzz.mato.utils.users.AuthTokenPolicy;
 import com.lshzzz.mato.utils.users.JwtUtil;
+import com.lshzzz.mato.utils.users.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.HashMap;
@@ -43,9 +45,11 @@ public class UsersController {
     @PostMapping("/login")
     public ResponseEntity<UsersLoginResponse> login(
         @Valid @RequestBody UsersLoginRequest request,
+        HttpServletRequest servletRequest,
         HttpServletResponse response
     ) {
-        UsersLoginResponse loginResponse = usersService.login(request.userId(), request.password());
+        UsersLoginResponse loginResponse = usersService.login(
+            request.userId(), request.password(), ClientIpResolver.resolve(servletRequest));
 
         String accessToken = jwtUtil.createJwt(
             AuthTokenPolicy.ACCESS_CATEGORY,
@@ -85,9 +89,10 @@ public class UsersController {
 
     @PostMapping("/register")
     public ResponseEntity<UsersRegisterResponse> register(
-        @Valid @RequestBody UsersRegisterRequest request
+        @Valid @RequestBody UsersRegisterRequest request,
+        HttpServletRequest servletRequest
     ) {
-        return ResponseEntity.ok(usersService.register(request));
+        return ResponseEntity.ok(usersService.register(request, ClientIpResolver.resolve(servletRequest)));
     }
 
     @PutMapping("/update")

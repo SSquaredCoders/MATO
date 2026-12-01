@@ -14,6 +14,7 @@ import com.lshzzz.mato.utils.users.AuthTokenPolicy;
 import com.lshzzz.mato.utils.users.JwtUtil;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 class UsersControllerTest {
 
@@ -34,7 +35,7 @@ class UsersControllerTest {
             "nickname",
             Role.USER
         );
-        when(usersService.login(request.userId(), request.password())).thenReturn(loginResponse);
+        when(usersService.login(request.userId(), request.password(), "127.0.0.1")).thenReturn(loginResponse);
         when(jwtUtil.createJwt(
             AuthTokenPolicy.ACCESS_CATEGORY,
             loginResponse.userId(),
@@ -51,7 +52,7 @@ class UsersControllerTest {
         )).thenReturn("refresh-token");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        var result = controller.login(request, response);
+        var result = controller.login(request, new MockHttpServletRequest(), response);
 
         verify(refreshTokenService).saveRefreshToken(
             loginResponse.userId(),

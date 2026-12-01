@@ -25,7 +25,7 @@ public class UsersService {
 
     // 로그인 로직
     @Transactional
-    public UsersLoginResponse login(String userId, String rawPassword) {
+    public UsersLoginResponse login(String userId, String rawPassword, String clientIp) {
         Users user = usersRepository.findByUserIdAndDeletedAtIsNull(userId)
             .orElseThrow(() -> new CustomException(ErrorCode.USER_NOT_FOUND));
 
@@ -34,7 +34,21 @@ public class UsersService {
             throw new CustomException(ErrorCode.INVALID_PASSWORD);
         }
 
+        if (user.isBanned()) {
+            throw new CustomException(ErrorCode.USER_BANNED);
+        }
+        user.recordLogin(clientIp);
         return UsersMapper.toLoginResponse(user);
+    }
+
+    @Transactional
+    public void recordLogin(String userId, String clientIp) {
+        Users user = usersRepository.findByUserIdAndDeletedAtIsNull(userId)
+            .orElseThrow(() -> new CustomException(ErrorCode.UNAUTHORIZED));
+        if (user.isBanned()) {
+            throw new CustomException(ErrorCode.USER_BANNED);
+        }
+        user.recordLogin(clientIp);
     }
 
     public UsersLoginResponse getCurrentUser(String userId) {
@@ -52,7 +66,7 @@ public class UsersService {
 
     // 회원 가입 로직
     @Transactional
-    public UsersRegisterResponse register(UsersRegisterRequest request) {
+    public UsersRegisterResponse register(UsersRegisterRequest request, String clientIp) {
         // 이메일 중복 확인
         if (usersRepository.existsByUserId(request.userId())) {
             throw new CustomException(ErrorCode.ID_ALREADY_EXISTS);
@@ -68,6 +82,7 @@ public class UsersService {
 
         // 사용자 저장
         Users user = UsersMapper.toEntity(request, encryptedPassword);
+        user.recordSignupIp(clientIp);
         usersRepository.save(user);
 
         return UsersMapper.toRegisterResponse(user);

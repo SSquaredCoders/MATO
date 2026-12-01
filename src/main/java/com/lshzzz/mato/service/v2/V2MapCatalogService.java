@@ -41,12 +41,16 @@ public class V2MapCatalogService {
         return getMap(mapId, viewer, true);
     }
 
+    public List<V2MapSummary> getPublicMaps(String creator) {
+        return mapRepository.findPublicSummaries(normalizeViewer(creator));
+    }
+
     public V2MapDetail getMap(long mapId, String viewer, boolean includeSongs) {
-        return toDetail(getRequiredMap(mapId, viewer), includeSongs);
+        return toDetail(getReadableMap(mapId, viewer), includeSongs);
     }
 
     public V2MapSongPage getMapSongs(long mapId, String viewer, String query, Integer page, Integer size) {
-        V2MapEntity map = getRequiredMap(mapId, viewer);
+        V2MapEntity map = getReadableMap(mapId, viewer);
         String normalizedQuery = normalizeOptionalQuery(query);
         int normalizedPage = Math.max(0, Objects.requireNonNullElse(page, 0));
         int normalizedSize = Math.min(100, Math.max(10, Objects.requireNonNullElse(size, 25)));
@@ -140,6 +144,13 @@ public class V2MapCatalogService {
         }
 
         return mapRepository.findByIdAndCreatedBy(mapId, normalizedViewer)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Map not found."));
+    }
+
+    private V2MapEntity getReadableMap(long mapId, String viewer) {
+        return mapRepository.findById(mapId)
+            .filter(map -> "public".equals(map.getVisibility())
+                || map.getCreatedBy().equals(normalizeViewer(viewer)))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Map not found."));
     }
 

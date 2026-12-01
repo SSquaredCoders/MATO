@@ -1,3 +1,8 @@
+## Administrator API
+
+See [Administration API](docs/admin-api.md) for role-based access, user/IP bans,
+map moderation, room force-close events, and schema/deployment notes.
+
 ### **✅ 프로젝트 README 작성**
 현재 **Spring Boot + React 기반의 "노래 맞추기" 웹앱**을 개발 중이니까,  
 기본적인 **설명 & 실행 방법**이 포함된 `README.md`를 작성해보자! 🚀

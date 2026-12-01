@@ -5,6 +5,8 @@ import com.lshzzz.mato.model.v2.V2MapDetail;
 import com.lshzzz.mato.model.v2.V2MapSongPage;
 import com.lshzzz.mato.model.v2.V2MapSummary;
 import com.lshzzz.mato.model.users.CustomUserDetails;
+import com.lshzzz.mato.exception.CustomException;
+import com.lshzzz.mato.exception.ErrorCode;
 import com.lshzzz.mato.service.v2.V2MapCatalogService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -34,7 +36,8 @@ public class V2MapsController {
         @RequestParam(required = false) String viewer,
         Authentication authentication
     ) {
-        return mapCatalogService.getMaps(resolveViewer(viewer, authentication));
+        String nickname = extractNickname(authentication);
+        return nickname == null ? mapCatalogService.getPublicMaps(viewer) : mapCatalogService.getMaps(nickname);
     }
 
     @GetMapping("/{mapId}")
@@ -46,7 +49,7 @@ public class V2MapsController {
     ) {
         return mapCatalogService.getMap(
             mapId,
-            resolveViewer(viewer, authentication),
+            extractNickname(authentication),
             includeSongs
         );
     }
@@ -62,7 +65,7 @@ public class V2MapsController {
     ) {
         return mapCatalogService.getMapSongs(
             mapId,
-            resolveViewer(viewer, authentication),
+            extractNickname(authentication),
             query,
             page,
             size
@@ -94,30 +97,19 @@ public class V2MapsController {
         @RequestParam(required = false) String viewer,
         Authentication authentication
     ) {
-        mapCatalogService.deleteMap(mapId, resolveViewer(viewer, authentication));
-    }
-
-    private String resolveViewer(String viewer, Authentication authentication) {
-        String authenticationNickname = extractNickname(authentication);
-        if (authenticationNickname != null) {
-            return authenticationNickname;
-        }
-        return viewer;
+        mapCatalogService.deleteMap(mapId, requireNickname(authentication));
     }
 
     private String requireNickname(Authentication authentication) {
         String nickname = extractNickname(authentication);
         if (nickname == null || nickname.isBlank()) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                HttpStatus.UNAUTHORIZED,
-                "Login required."
-            );
+            throw new CustomException(ErrorCode.UNAUTHORIZED);
         }
         return nickname;
     }
 
     private String extractNickname(Authentication authentication) {
-        if (authentication == null) {
+        if (authentication == null || !authentication.isAuthenticated()) {
             return null;
         }
         if (authentication.getPrincipal() instanceof CustomUserDetails userDetails) {

@@ -10,6 +10,7 @@ import com.lshzzz.mato.model.v2.V2RoomChatMessage;
 import com.lshzzz.mato.model.v2.V2RoomParticipant;
 import com.lshzzz.mato.model.v2.V2RoomSnapshot;
 import com.lshzzz.mato.model.v2.V2RoomSummary;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -21,6 +22,7 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -37,6 +39,7 @@ public class V2RoomRuntimeService {
     private static final String LOBBY_PROMPT = "준비를 마치고 방장이 게임을 시작할 때까지 기다리세요.";
     private static final String PLAYING_PROMPT = "노래를 듣고 제목을 맞혀보세요.";
     private static final int DEFAULT_HINT_REVEAL_DELAY_SECONDS = 8;
+    private static final String HINT_REVEALED_MESSAGE = "힌트가 공개되었습니다.";
     private static final V2MapSummary DEMO_MAP = new V2MapSummary(
         12L,
         "Anime Rush",
@@ -46,12 +49,19 @@ public class V2RoomRuntimeService {
     );
 
     private final V2MapCatalogService mapCatalogService;
+    private final Clock clock;
     private final Map<String, RuntimeRoom> rooms = new ConcurrentHashMap<>();
     private final Map<String, SessionMembership> sessionMemberships = new ConcurrentHashMap<>();
     private final Object monitor = new Object();
 
+    @Autowired
     public V2RoomRuntimeService(V2MapCatalogService mapCatalogService) {
+        this(mapCatalogService, Clock.systemUTC());
+    }
+
+    V2RoomRuntimeService(V2MapCatalogService mapCatalogService, Clock clock) {
         this.mapCatalogService = mapCatalogService;
+        this.clock = clock;
         RuntimeRoom demoRoom = buildRoom(DEMO_ROOM_NAME, DEMO_HOST_NICKNAME, false);
         demoRoom.lastEvent = "데모 방입니다. 접속한 사람만 참가자로 표시됩니다.";
         appendSystemMessage(demoRoom, demoRoom.lastEvent);
@@ -78,6 +88,9 @@ public class V2RoomRuntimeService {
             List<EventResult> events = new ArrayList<>();
             for (RuntimeRoom room : rooms.values()) {
                 EventResult event = advanceIfRoundExpired(room);
+                if (event == null) {
+                    event = publishInitialHintIfDue(room);
+                }
                 if (event != null) {
                     events.add(event);
                 }
@@ -612,6 +625,7 @@ public class V2RoomRuntimeService {
         room.phase = V2GamePhase.FINISHED;
         room.currentPrompt = "게임이 종료되었습니다. 최종 점수를 확인하세요.";
         room.currentHint = null;
+        room.currentInitialHint = null;
         room.hintRevealAt = null;
         room.roundEndsAt = null;
         room.skipVoters.clear();
@@ -629,7 +643,7 @@ public class V2RoomRuntimeService {
         if (
             room.phase != V2GamePhase.PLAYING ||
             room.roundEndsAt == null ||
-            room.roundEndsAt.isAfter(Instant.now())
+            room.roundEndsAt.isAfter(clock.instant())
         ) {
             return null;
         }
@@ -646,6 +660,27 @@ public class V2RoomRuntimeService {
             "game.round.started",
             null
         );
+    }
+
+    private EventResult publishInitialHintIfDue(RuntimeRoom room) {
+        if (
+            room.initialHintRevealPublished ||
+            room.hintRevealAt == null ||
+            resolveRevealedInitialHint(room) == null
+        ) {
+            return null;
+        }
+
+        room.initialHintRevealPublished = true;
+        return successEvent("room.snapshot", room, HINT_REVEALED_MESSAGE, null, true);
+    }
+
+    private String resolveRevealedInitialHint(RuntimeRoom room) {
+        boolean roundActive = room.phase == V2GamePhase.PLAYING
+            && room.round > 0
+            && room.round <= room.songs.size();
+        boolean hintRevealed = room.hintRevealAt == null || !room.hintRevealAt.isAfter(clock.instant());
+        return roundActive && hintRevealed ? room.currentInitialHint : null;
     }
 
     private boolean allConnectedParticipantsScored(RuntimeRoom room) {
@@ -749,6 +784,7 @@ public class V2RoomRuntimeService {
         room.round = 0;
         room.currentPrompt = LOBBY_PROMPT;
         room.currentHint = null;
+        room.currentInitialHint = null;
         room.hintRevealAt = null;
         room.hintRevealDelaySeconds = DEFAULT_HINT_REVEAL_DELAY_SECONDS;
         room.roundTimeLimitSeconds = 30;
@@ -823,6 +859,7 @@ public class V2RoomRuntimeService {
         room.round = 0;
         room.currentPrompt = LOBBY_PROMPT;
         room.currentHint = null;
+        room.currentInitialHint = null;
         room.hintRevealAt = null;
         room.roundEndsAt = null;
         room.roundTimeLimitSeconds = mapDetail.roundTimeLimitSeconds();
@@ -862,14 +899,17 @@ public class V2RoomRuntimeService {
 
     private void startRound(RuntimeRoom room) {
         RuntimeSong currentSong = room.songs.get(room.round - 1);
+        Instant roundStartedAt = clock.instant();
         room.currentPrompt = PLAYING_PROMPT;
         room.currentHint = currentSong.clue();
+        room.currentInitialHint = KoreanInitialHint.fromAnswers(currentSong.answers());
         room.hintRevealAt = room.hintRevealDelaySeconds > 0
-            ? Instant.now().plusSeconds(room.hintRevealDelaySeconds)
+            ? roundStartedAt.plusSeconds(room.hintRevealDelaySeconds)
             : null;
+        room.initialHintRevealPublished = room.hintRevealAt == null;
         int effectiveRoundTimeLimitSeconds = resolveRoundTimeLimitSeconds(room, currentSong);
         room.roundEndsAt = effectiveRoundTimeLimitSeconds > 0
-            ? Instant.now().plusSeconds(effectiveRoundTimeLimitSeconds)
+            ? roundStartedAt.plusSeconds(effectiveRoundTimeLimitSeconds)
             : null;
         room.currentReveal = null;
         room.roundScorers.clear();
@@ -1047,6 +1087,7 @@ public class V2RoomRuntimeService {
         room.round = 0;
         room.currentPrompt = LOBBY_PROMPT;
         room.currentHint = null;
+        room.currentInitialHint = null;
         room.hintRevealAt = null;
         room.roundEndsAt = null;
         room.currentReveal = null;
@@ -1145,6 +1186,7 @@ public class V2RoomRuntimeService {
             room.skipVoters.stream().sorted().toList(),
             room.currentPrompt,
             room.currentHint,
+            resolveRevealedInitialHint(room),
             room.hintRevealAt == null ? null : room.hintRevealAt.toString(),
             room.roundEndsAt == null ? null : room.roundEndsAt.toString(),
             room.lastEvent,
@@ -1243,6 +1285,8 @@ public class V2RoomRuntimeService {
         private int round;
         private String currentPrompt;
         private String currentHint;
+        private String currentInitialHint;
+        private boolean initialHintRevealPublished;
         private Instant hintRevealAt;
         private Instant roundEndsAt;
         private int hintRevealDelaySeconds;

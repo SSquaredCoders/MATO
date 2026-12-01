@@ -185,9 +185,21 @@ Every important update should be able to rehydrate the room screen without extra
       "connected": true
     }
   ],
-  "currentPrompt": "Round 3 is live"
+  "currentPrompt": "Round 3 is live",
+  "currentHint": "Hint: 2018 J-pop",
+  "currentInitialHint": "ㄹㅁ",
+  "hintRevealAt": "2026-01-01T00:00:05Z"
 }
 ```
+
+Hint fields:
+
+- `currentHint` is the map author's clue, sent from round start; clients reveal it at `hintRevealAt` (`null` = immediately).
+- `currentInitialHint` is a nullable 초성 hint derived on the server from the first `answers` alias containing Hangul
+  (NFC + trim; syllables become initial consonants, existing initials, whitespace and punctuation are kept, everything
+  else is masked with `*`, e.g. `["Lemon", "레몬"]` → `ㄹㅁ`). It is `null` before `hintRevealAt`, outside an active
+  round, and when no answer contains Hangul. When the delay elapses the server broadcasts one `room.snapshot` so
+  clients receive it on time. Whether to show it is a per-player client preference; answers and titles are never sent.
 
 ## Game mode and rule settings
 

@@ -125,6 +125,12 @@ Base path: `/api/v2`
 - `POST /maps`
 - `PUT /maps/{mapId}`
 
+`./gradlew test` runs the existing H2 suite without Docker. `./gradlew mysqlTest` runs
+the `GET /api/v2/maps` query-count regression against a disposable MySQL 8.0.44
+container. It requires a running Docker-compatible engine and access to pull the
+images on the first run; no MySQL installation or database credentials are needed.
+CI runs both tasks with Java 21. On Windows use `.\gradlew.bat` instead of `./gradlew`.
+
 ## Websocket contract
 
 Single channel: `/ws/game`

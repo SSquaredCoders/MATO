@@ -7,6 +7,9 @@ plugins {
 group = 'com.lshzzz'
 version = '0.0.1-SNAPSHOT'
 
+// Boot 3.4.2 manages an older Docker client; use the 1.x line with Docker Engine 29 support.
+ext['testcontainers.version'] = '1.21.4'
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
@@ -41,8 +44,26 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.testcontainers:mysql'
 }
 
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags 'mysql' }
+}
+
+tasks.register('mysqlTest', Test) {
+    group = 'verification'
+    description = 'Runs MySQL integration tests using Testcontainers.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'mysql' }
+    shouldRunAfter tasks.named('test')
+}
+
+tasks.withType(Test).configureEach {
+    afterSuite { suite, result ->
+        if (!suite.parent) {
+            logger.lifecycle("${name}: ${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped")
+        }
+    }
 }

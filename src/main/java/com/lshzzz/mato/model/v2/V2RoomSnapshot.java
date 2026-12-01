@@ -21,6 +21,7 @@ public record V2RoomSnapshot(
     List<String> skipVoterNicknames,
     String currentPrompt,
     String currentHint,
+    String currentInitialHint,
     String hintRevealAt,
     String roundEndsAt,
     String lastEvent,

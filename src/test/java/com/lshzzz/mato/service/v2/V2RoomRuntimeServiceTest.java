@@ -2,10 +2,15 @@ package com.lshzzz.mato.service.v2;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lshzzz.mato.model.v2.V2CreateMapRequest;
 import com.lshzzz.mato.model.v2.V2CreateRoomRequest;
 import com.lshzzz.mato.model.v2.V2GamePhase;
 import com.lshzzz.mato.model.v2.V2MapSongDefinition;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -537,5 +542,155 @@ class V2RoomRuntimeServiceTest {
 
         assertThat(started.snapshot()).isNotNull();
         assertThat(started.snapshot().currentHint()).isEqualTo(expectedHints.get(0));
+    }
+
+    @Test
+    void revealsKoreanInitialHintOnlyAfterHintDelayAndKeepsGeneralHintIndependent() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        V2RoomRuntimeService runtime = new V2RoomRuntimeService(mapCatalogService, clock);
+        var createdMap = mapCatalogService.createMap(
+            new V2CreateMapRequest(
+                "Initial Hint",
+                "korean initial hint map",
+                "host-01",
+                "normal",
+                "public",
+                true,
+                "author-order",
+                "single-lock",
+                "advance-on-correct",
+                30,
+                5,
+                List.of(
+                    new V2MapSongDefinition(
+                        "Hint: 2018 J-pop",
+                        "Lemon",
+                        "Kenshi Yonezu",
+                        List.of("Lemon", "레몬")
+                    ),
+                    new V2MapSongDefinition(
+                        "Hint: english only",
+                        "Second Song",
+                        "Codex",
+                        List.of("second song")
+                    )
+                )
+            )
+        );
+        runtime.createRoom(new V2CreateRoomRequest("hint-room", "host-01", createdMap.id()));
+        runtime.joinRoom("session-host", "hint-room", "host-01");
+        runtime.joinRoom("session-guest", "hint-room", "guest-01");
+        runtime.setReady("hint-room", "guest-01", true);
+
+        assertThat(runtime.getRoomSnapshot("hint-room").currentInitialHint()).isNull();
+
+        var started = runtime.startGame("hint-room", "host-01");
+        assertThat(started.snapshot().currentHint()).isEqualTo("Hint: 2018 J-pop");
+        assertThat(started.snapshot().hintRevealAt()).isEqualTo("2026-01-01T00:00:05Z");
+        assertThat(started.snapshot().currentInitialHint()).isNull();
+        assertThat(runtime.collectScheduledEvents()).isEmpty();
+
+        clock.advanceSeconds(4);
+        assertThat(runtime.getRoomSnapshot("hint-room").currentInitialHint()).isNull();
+        assertThat(runtime.collectScheduledEvents()).isEmpty();
+
+        clock.advanceSeconds(1);
+        var revealed = runtime.getRoomSnapshot("hint-room");
+        assertThat(revealed.currentInitialHint()).isEqualTo("ㄹㅁ");
+        assertThat(revealed.currentHint()).isEqualTo("Hint: 2018 J-pop");
+        assertThat(new ObjectMapper().writeValueAsString(revealed))
+            .contains("\"currentInitialHint\":\"ㄹㅁ\"")
+            .doesNotContain("Lemon", "레몬");
+
+        assertThat(runtime.collectScheduledEvents())
+            .singleElement()
+            .satisfies(event -> {
+                assertThat(event.type()).isEqualTo("room.snapshot");
+                assertThat(event.roomName()).isEqualTo("hint-room");
+                assertThat(event.snapshot().currentInitialHint()).isEqualTo("ㄹㅁ");
+                assertThat(event.snapshot().currentHint()).isEqualTo("Hint: 2018 J-pop");
+            });
+        assertThat(runtime.collectScheduledEvents()).isEmpty();
+
+        var nextRound = runtime.submitAnswer("hint-room", "guest-01", "레몬");
+        assertThat(nextRound.snapshot().round()).isEqualTo(2);
+        assertThat(nextRound.snapshot().currentHint()).isEqualTo("Hint: english only");
+        assertThat(nextRound.snapshot().currentInitialHint()).isNull();
+
+        clock.advanceSeconds(5);
+        assertThat(runtime.getRoomSnapshot("hint-room").currentInitialHint()).isNull();
+        assertThat(runtime.collectScheduledEvents()).isEmpty();
+
+        var finished = runtime.submitAnswer("hint-room", "guest-01", "second song");
+        assertThat(finished.snapshot().phase()).isEqualTo(V2GamePhase.FINISHED);
+        assertThat(finished.snapshot().currentInitialHint()).isNull();
+    }
+
+    @Test
+    void revealsKoreanInitialHintWithRoundStartWhenHintDelayIsZero() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-01-01T00:00:00Z"));
+        V2RoomRuntimeService runtime = new V2RoomRuntimeService(mapCatalogService, clock);
+        var createdMap = mapCatalogService.createMap(
+            new V2CreateMapRequest(
+                "Instant Initial Hint",
+                "zero hint delay",
+                "host-01",
+                "normal",
+                "public",
+                true,
+                "author-order",
+                "single-lock",
+                "advance-on-correct",
+                30,
+                0,
+                List.of(
+                    new V2MapSongDefinition(
+                        "Hint: author clue",
+                        "Lemon",
+                        "Kenshi Yonezu",
+                        List.of("Lemon", "레몬")
+                    )
+                )
+            )
+        );
+        runtime.createRoom(new V2CreateRoomRequest("instant-room", "host-01", createdMap.id()));
+        runtime.joinRoom("session-host", "instant-room", "host-01");
+        runtime.joinRoom("session-guest", "instant-room", "guest-01");
+        runtime.setReady("instant-room", "guest-01", true);
+
+        var started = runtime.startGame("instant-room", "host-01");
+
+        assertThat(started.snapshot().hintRevealAt()).isNull();
+        assertThat(started.snapshot().currentHint()).isEqualTo("Hint: author clue");
+        assertThat(started.snapshot().currentInitialHint()).isEqualTo("ㄹㅁ");
+        assertThat(runtime.collectScheduledEvents()).isEmpty();
+    }
+
+    private static final class MutableClock extends Clock {
+
+        private Instant instant;
+
+        private MutableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        private void advanceSeconds(long seconds) {
+            instant = instant.plusSeconds(seconds);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
     }
 }
